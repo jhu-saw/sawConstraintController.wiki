@@ -29,3 +29,5 @@ _EX = f_
 This objective ensures that any movement made by the master is also made by the slave. Its dependencies are a kinematics object for the current frame and a kinematics object for the desired frame. The desired frame is calculated as follows:
 
 _F<sub>des</sub> = F<sub>slave</sub>F<sub>master</sub><sup>-1</sup>p<sub>master</sub>_
+
+# Work in Progress...
