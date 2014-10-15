@@ -2,9 +2,9 @@
 
 ## Overview
 
-The sawConstraintController package is used to calculate the desired motion of a robot at a specific point in time given one or many ideal motions and a series of constraints on this motion. A series of linear equations is constructed that represents these terms, and a least squares solver is used to acquire the ``best'' motion of the robot in question. This page first explains the format of these equations, how to convert a given constraint into the necessary form, and then how to use the VFController class (or a subclass) to enact the constraints.
+The sawConstraintController package is used to calculate the desired motion of a robot at a specific point in time given one or many ideal motions and a series of constraints on this motion. A series of linear equations is constructed that represents these terms, and a least squares solver is used to acquire the ``best'' motion of the robot in question. This page first explains the format of these equations, how to convert a given constraint into the necessary form, and then how to use the VFController class (or a custom subclass) to enact the constraints.
 
-This page is a work in progress. The descriptions and examples shown below were adapted from a DVRK implementation.
+This page is a work in progress. The descriptions and examples shown below focus on a DVRK implementation.
 
 ## Objectives and Constraints
 
@@ -30,4 +30,18 @@ This objective ensures that any movement made by the master is also made by the 
 
 _F<sub>des</sub> = F<sub>slave</sub>F<sub>master</sub><sup>-1</sup>p<sub>master</sub>_
 
-# Work in Progress...
+ The desired frame is converted into a desired set of joint positions using the slave's inverse jacobian function. This is then used to express the objective as follows:
+
+_min<sub>dq</sub> || I*dq - (q<sub>des</sub> - q<sub>cur</sub>) ||_
+
+Depending on the application, we may wish to express this virtual fixture using cartesian frames. The equation for that approach is expressed as:
+
+_min<sub>dq</sub> || J*dq - (x<sub>des</sub> - x<sub>cur</sub>) ||_
+
+### Plane Constraint
+
+A plane passing through a point P(x,y,z) with a normal n(a,b,c) can be represented as:
+
+_n * P = d_
+
+_ax + by + cz = d_
