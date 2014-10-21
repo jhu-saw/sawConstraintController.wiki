@@ -227,3 +227,149 @@ Setting up the VF controller and populating it with objectives and constraints i
 * Initialize the objects in the task's constructor. This includes giving the force sensor state and kinematics objects names. These names are put into the force compliance virtual fixture data object to signify that they are dependencies of the virtual fixture to be created within the VF Controller. This association is done via a string to make it easier to match dependencies to a virtual fixture between processes. A number of rows is also assigned to the data object. This is one of three variables that determine the size of the objective, inequality constraint, and equality constraint respectively. These variables are important for allocating enough space in the constraint optimizer for the total number of active virtual fixture needed this iteration of the run loop. The VF Controller is initialized by specifying the number of variables that it should solve for, as well as a control mode. This mode represents the form of the output vector. It is typically incremental joint positions or joint velocities. Note that local state data pointers are defined here, as they only need to be assigned once.
     	
 * In the task's run loop, process queued commands and update the latest state data and virtual fixture data objects. Note that the VF Controller has pointers to these objects, so updating them is enough for the VF Controller to have up-to-date data. Processing queued commands will update the VF Controller for remote state data and virtual fixtures. Then, solve the optimization problem for the newest joint velocities and check to see if the results are accurate. These values are then used to drive the incremental motion of the robot. 
+
+### Robot Task Header Logic
+
+Here we define our objects being used. This includes the VF Controller and any kinematics or sensor objects that aren't defined in another process.
+
+```       	    
+    	    prmSensorState ForceSensorState;
+    	        // Force sensor state information
+    	        	    
+    	    prmKinematicsState EEKinematics;
+    	        // Kinematics object for end effector
+    	        	    
+    	    mtsVFDataSensorCompliance ForceVF;
+    	        // Force compliance virtual fixture data object
+    	                
+            // VFController, output vector, and output return status objects    	    
+    	    mtsVFController VFController;  
+    	    vctDoubleVec ControllerOutput;
+    	    nmrConstraintOptimizer::STATUS OptimizerStatus;	 
+```
+
+### Robot Task Initialization Logic
+
+In the task's constructor, we initialize our objects. This includes putting the local kinematics, sensor, and virtual fixture objects into the VF Controller, as the VF Controller contains a list of pointers for these objects. Objects of these types that come from another process must be updated every tick, as this is the only way to update the pointers for such objects.
+
+```	    
+    	    VFController = mtsVFController(NB_Joints,mtsVFBase::JVEL);	
+    	        // Create VFController using the number of variables to solve for (in this case joints) and the desired control mode (in this case joint velocity)
+    	    	    
+    	    ForceSensorState = prmSensorState("Force Sensor");           	    
+    	        // Create the force sensor state object using a string name
+    	        	    
+    	    EEKinematics = prmKinematicsState("EE Kinematics");
+    	        // Create the kinematics object using a string name
+        	    
+    	    ForceVF = mtsVFDataSensorCompliance("Force VF", EEKinematics.Name, ForceSensorState.Name, NB_Joints);	    	    	   
+    	        // Create the force compliance virtual fixture by giving it a name, setting its dependencies, and giving it the number of objective rows to allocate
+    		        	    
+    	    VFController.Sensors.push_back(&ForceSensorState);
+    	        // Add pointer to force sensor values into VFController's sensor list
+    	        	    
+    	    VFController.Kinematics.push_back(&EEKinematics);
+    	        // Add pointer to end-effector kinematics values into VFController's kinematics list
+    		        	    
+    	    VFController.VFMap.push_back(&ForceVF);
+    	        // Add pointer to force compliance virtual fixture information into VFController's virtual fixture list 	
+```
+
+### Robot Task Run Loop Logic
+
+Update the local state data and virtual fixtures, and update the VF Controller by re-calculating its optimizer data using the latest state data and virtual fixtures. Then, solve the optimization problem and check the output code for errors. If it is satisfactory, use the optimizer output for the next incremental motion of the robot.
+
+```	 	    	    
+    	    ForceSensorState.Values = GetForceTorque();	               
+    	        // Update force sensor state
+    	    	    
+    	    EEKinematics.Jacobian = GetJacobianTip();
+    	        // Update the kinematics object
+    		        	    
+    	    ForceVF.Gain = GetForceGain();
+    	        // Update force compliance gain
+    	    	    
+    	    VFController.UpdateOptimizer(this->GetPeriodicity());
+    	        /* 
+    	            This function does the following:	
+    	             1 - Initialize optimization problem
+    	                     Goes through each active virtual fixture and keeps track of the space needed in the optimizer's data
+    	                     Allocates the optimizer's data fields
+    	             2 - Fills in the optimizer's data
+    	                     Goes through each active virtual fixture, makes sure its state data dependencies are up to date, and gives the virtual fixtures references to pieces of the optimizer's data fields
+    	                     Each virtual fixture is responsible for using its internal data and state data dependencies to fill in these references
+                */
+    	    
+    	    OptimizerStatus = VFController.Solve(ControllerOutput);	    
+    	        // Solve the optimization problem and check the return code for any errors/warnings
+    	        
+    	    if(OptimizerStatus == nmrConstraintOptimizer::NMR_OK)
+    	    {
+    		      SetJointVelocity(ControllerOutput);
+    	    }
+    	    else
+    	    {
+    		      CMN_LOG_CLASS_RUN_ERROR << OptimizerStatus << std::endl;
+    	    }    
+```
+
+## Force Compliance Virtual Fixture Class
+
+When the VF Controller is passed a virtual fixture data object, it creates or overwrites a virtual fixture implementation class. In order to enact a force compliance virtual fixture in this manner, we need to write a force compliance virtual fixture implementation class that will use the proper logic to set up the optimization problem the constraint optimizer will solve.
+
+### Header File
+
+The header file defines a set of variables used to fill in the given references with a combination of state data and virtual fixture data.
+
+```    
+    mtsVFDataSensorCompliance* SensorComplianceData;
+        // A pointer to the virtual fixture data object
+        
+    vctDoubleMat* JacP;
+        // A pointer to a jacobian
+       
+    vctDynamicVector<double>* SensorValues;
+        // A pointer to the force sensor values
+        
+    vctDoubleMat* Gain;
+        // A pointer to the gain stored in the data object 
+```
+
+### FillInTableauRefs
+
+ To use logic specific to this virtual fixture to fill in the optimizer's data, we overwrite the FillInTableauRefs() method. Each loop, the VF Controller ensures that its set of matrices and vectors have allocated enough space for the entire optimization problem (determined by the virtual fixtures that are active in the current iteration) and assigns references to each virtual fixture according to the variables that specify the space required in their data objects. These references are filled in by FillInTableauRefs. The implementation of FillInTableauRefs for mtsVFSensorCompliance is outlined below.
+    		
+```
+    // We are trying to express the equation:
+    // min || J(q)*dq - Gain*SensorValues ||
+    // by filling in ObjectiveMatrixRef with J(q)
+    // and filling in ObjectiveVectorRef with OverallGain*SensorValues
+    
+    // Check if we have the kinematics object for its jacobian and the sensor object
+    if(Kinematics.size() < 1 || Sensors.size() < 1)
+    {
+        CMN_LOG_CLASS_RUN_ERROR << "Error: Sensor Compliance VF missing dependency data" << std::endl;
+        cmnThrow("Error: Sensor Compliance VF missing dependency data");
+    }
+        
+    SensorComplianceData = (mtsVFDataSensorCompliance *)(Data);
+        // Assign the pointer to the virtual fixture data object (Convert base data class to mtsVFDataSensorCompliance in order to access its force compliance-specific data)
+        
+    JacP = &(Kinematics.at(0)->Jacobian);
+        // Assign the pointer to the jacobian
+        
+    SensorValues = &(Sensors.at(0)->Values);
+        // Assign the pointer to the force sensor values
+        
+    Gain = SensorComplianceData->Gain;       
+        // Assign the pointer to the gain stored in the data object
+        
+    ObjectiveVectorRef.Assign((*Gain)*(*SensorValues));
+        // Set the vector reference to the right hand side of the above equation (Gain*Force)
+        
+    ObjectiveMatrixRef.Assign(*JacP);    
+        // Set the matrix reference to the left hand side of the above equation (Jacobian)
+        
+    ConvertRefs(Mode,TickTime);
+        // Convert the assigned references, if necessary. If the VFController's mode is joint velocity, then no conversion is necessary. If it is incremental joint position, the values will be multiplied by the TickTime passed in. 
+```
