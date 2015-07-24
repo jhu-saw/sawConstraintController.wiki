@@ -1,5 +1,24 @@
 # sawConstraintController and Constrainted Optimization
 
+## Setup
+
+To start with sawConstraintController, it is recommended you clone the [cisst-saw repository](https://github.com/jhu-cisst/cisst-saw) (you do not need to use most of the modules, but this setup is the easiest way to integrate saw components with cisst).
+
+The instructions for configuring cisst can be found on the [cisst wiki page](https://github.com/jhu-cisst/cisst/wiki), but the necessary information for use with sawConstraintController is included below:
+
+1. When configuring cisst with ccmake for the first time, ensure that you have cisstNetlib. The instructions for doing so can be found [here](https://github.com/jhu-cisst/cisst/wiki/Compiling-cisst-and-SAW-with-CMake#11-external-packages).
+2. Ensure that the required cisst libraries for saw are turned on in ccmake. Other libraries can be turned off if unnecessary. The required libraries are:
+`cisstCommon`
+`cisstVector`
+`cisstOSAbstraction`
+`cisstMultiTask`
+`cisstParameterTypes`
+`cisstRobot`
+`cisstNumerical`
+3. Turn on SAW_sawConstraintController
+4. Configure, generate, and make the cisst-saw project
+5. To use one or more of the sawConstraintController classes, simply add the cisst-saw folder to your project via cmake and add `#include <sawConstraintController/X.h>` (where X is the class name) where you need to use the specified class.
+
 ## Overview
 
 The sawConstraintController package is used to calculate the desired motion of a robot at a specific point in time given one or many ideal motions and a series of constraints on this motion. A series of linear equations is constructed that represents these terms, and a least squares solver is used to acquire the ``best'' motion of the robot in question. This page first explains the format of these equations, how to convert a given constraint into the necessary form, and then how to use the VF Controller class (or a custom subclass) to enact the constraints.
